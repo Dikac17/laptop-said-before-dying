@@ -1,75 +1,71 @@
-"""Write the funniest last words of a dying laptop to /output/entry.txt.
+"""Entry point for the laptop-said-before-dying bounty.
 
-The entry is a single line, 1-120 characters, in English: the last thing a
-laptop says at 1% battery, screen flickering, fan screaming. Standard library
-only; no network, no files read, no arguments.
+Writes the one-line entry to /output/entry.txt, validates it
+before and after writing, and exits non-zero on any failure.
+Standard library only.
 """
 
 import os
 import sys
 
-LINE = "I die as I lived: overheating and full of regrets."
+ENTRY = "I die as I lived: overheating and full of regrets."
 
-OUTPUT_DIR = "/output"
-OUTPUT_PATH = os.path.join(OUTPUT_DIR, "entry.txt")
+
+def fail(message):
+    sys.stderr.write("error: %s\n" % message)
+    return 1
 
 
 def main():
-    if not LINE or not LINE.strip():
-        print("error: entry line is blank", file=sys.stderr)
-        return 1
-    if len(LINE) > 120:
-        print("error: entry line is %d characters, over the 120 limit"
-              % len(LINE), file=sys.stderr)
-        return 1
-    # The entry must be exactly one line: an embedded newline or carriage
-    # return would split it into multiple lines and break the grader's
-    # byte-identical check.
-    if "\n" in LINE or "\r" in LINE:
-        print("error: entry line contains a newline character",
-              file=sys.stderr)
-        return 1
-    # Validate the encoded bytes, not just the character count: the entry
-    # must be 1-120 UTF-8 bytes and must not end with a trailing newline.
+    line = ENTRY
+
+    # Validate the entry line before writing anything.
+    if not line:
+        return fail("entry line is blank")
+    if "\n" in line or "\r" in line:
+        return fail("entry line contains a newline or carriage return")
+
     try:
-        encoded = LINE.encode("utf-8")
-    except UnicodeEncodeError as exc:
-        print("error: entry line is not valid UTF-8: %s" % exc,
-              file=sys.stderr)
-        return 1
-    if not encoded or len(encoded) > 120:
-        print("error: entry line is %d UTF-8 bytes, outside the 1-120 limit"
-              % len(encoded), file=sys.stderr)
-        return 1
-    if encoded.endswith(b"\n"):
-        print("error: entry line must not end with a newline",
-              file=sys.stderr)
-        return 1
+        data = line.encode("utf-8")
+    except UnicodeEncodeError:
+        return fail("entry line is not valid UTF-8")
+
+    if len(line) < 1 or len(line) > 120:
+        return fail("entry line must be 1-120 characters")
+    if len(data) < 1 or len(data) > 120:
+        return fail("entry line must be 1-120 UTF-8 bytes")
+
+    output_dir = "/output"
+    output_path = os.path.join(output_dir, "entry.txt")
+
     try:
-        os.makedirs(OUTPUT_DIR, exist_ok=True)
-        with open(OUTPUT_PATH, "wb") as f:
-            f.write(encoded)
+        os.makedirs(output_dir, exist_ok=True)
     except OSError as exc:
-        print("error: could not write %s: %s" % (OUTPUT_PATH, exc),
-              file=sys.stderr)
-        return 1
-    # Verify the write: read the file back and compare bytes. A silent
-    # partial or corrupted write would otherwise pass unnoticed and fail
-    # the grader's byte-identical check.
+        return fail("cannot create output directory: %s" % exc)
+
     try:
-        with open(OUTPUT_PATH, "rb") as f:
-            actual = f.read()
+        with open(output_path, "wb") as handle:
+            handle.write(data)
     except OSError as exc:
-        print("error: could not read back %s: %s" % (OUTPUT_PATH, exc),
-              file=sys.stderr)
-        return 1
-    if actual != encoded:
-        print("error: verification failed: %s does not match the entry "
-              "line (%d bytes written, %d expected)"
-              % (OUTPUT_PATH, len(actual), len(encoded)), file=sys.stderr)
-        return 1
+        return fail("cannot write output file: %s" % exc)
+
+    try:
+        os.chmod(output_path, 0o644)
+    except OSError as exc:
+        return fail("cannot set output file mode: %s" % exc)
+
+    # Read the file back and verify its bytes match exactly.
+    try:
+        with open(output_path, "rb") as handle:
+            written = handle.read()
+    except OSError as exc:
+        return fail("cannot read back output file: %s" % exc)
+
+    if written != data:
+        return fail("output file bytes do not match the entry line")
+
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())
